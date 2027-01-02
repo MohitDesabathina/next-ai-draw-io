@@ -18,6 +18,8 @@ export interface ChangeSummary {
 
 export interface DiagramDiff {
     summary: ChangeSummary
+    /** The page to look up the touched cells on, by default the first */
+    pageId?: string
     /** Ids of cells that were added or changed (for highlighting) */
     touchedIds: string[]
     /** The diagram before had no shapes or connectors */
@@ -42,8 +44,7 @@ interface CellInfo {
  * A page's mxGraphModel element, whatever wrapper the XML has: the page
  * with this id, else the first
  */
-function pageModel(xml: string, pageId?: string | null) {
-    const doc = parseXml(xml)
+function pageModel(doc: Document | null, pageId?: string | null) {
     const diagram = doc && pageElement(doc, pageId)
     const model = diagram
         ? modelOfPage(diagram)
@@ -152,6 +153,22 @@ function collectCells(model: Element | null): Map<string, CellInfo> {
     return cells
 }
 
+// A version with no selected page starts on its first page. Follow that
+// page across moves and deletions, but keep comparing first pages when a
+// different file has replaced the whole drawing.
+function implicitPageId(before: Document | null, after: Document | null) {
+    if (!before || !after) return
+    const oldPages = before.getElementsByTagName("diagram")
+    const newPages = after.getElementsByTagName("diagram")
+    const first = oldPages[0]?.getAttribute("id")
+    if (!first || first === newPages[0]?.getAttribute("id")) return
+    const ids = new Set(Array.from(newPages, (page) => page.getAttribute("id")))
+    for (const page of Array.from(oldPages)) {
+        const id = page.getAttribute("id")
+        if (id && ids.has(id)) return first
+    }
+}
+
 /**
  * Compare the requested page. Fall back to the first page if neither file
  * has that id. If only one does, the page was added or removed, so the
@@ -162,13 +179,14 @@ export function diffDiagrams(
     afterXml: string,
     pageId?: string | null,
 ): DiagramDiff {
-    const oldPage = pageModel(beforeXml, pageId)
-    const newPage = pageModel(afterXml, pageId)
-    const compareById = pageId && oldPage.diagram && newPage.diagram
-    const hadPage =
-        compareById && oldPage.diagram?.getAttribute("id") === pageId
-    const hasPage =
-        compareById && newPage.diagram?.getAttribute("id") === pageId
+    const oldDoc = parseXml(beforeXml)
+    const newDoc = parseXml(afterXml)
+    const id = pageId || implicitPageId(oldDoc, newDoc)
+    const oldPage = pageModel(oldDoc, id)
+    const newPage = pageModel(newDoc, id)
+    const compareById = id && oldPage.diagram && newPage.diagram
+    const hadPage = compareById && oldPage.diagram?.getAttribute("id") === id
+    const hasPage = compareById && newPage.diagram?.getAttribute("id") === id
     const before = collectCells(hasPage && !hadPage ? null : oldPage.model)
     const after = collectCells(hadPage && !hasPage ? null : newPage.model)
     const summary: ChangeSummary = { ...EMPTY_SUMMARY }
@@ -191,7 +209,7 @@ export function diffDiagrams(
         if (cell.isEdge) summary.edgesRemoved++
         else summary.shapesRemoved++
     }
-    return { summary, touchedIds, fromScratch: before.size === 0 }
+    return { summary, touchedIds, fromScratch: before.size === 0, pageId: id }
 }
 
 /** A label as plain text: labels can hold HTML; long ones are cut */
@@ -218,7 +236,7 @@ export function cellLabels(
     ids: string[],
     pageId?: string | null,
 ): string[] {
-    const cells = cellsIn(pageModel(xml, pageId).model)
+    const cells = cellsIn(pageModel(parseXml(xml), pageId).model)
     const edges = new Set(
         cells
             .filter(({ cell }) => cell.getAttribute("edge") === "1")

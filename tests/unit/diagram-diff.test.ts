@@ -234,6 +234,37 @@ describe("diffDiagrams", () => {
         expect(diff.fromScratch).toBe(false)
     })
 
+    it("counts only the deleted first page when a version has no page id", () => {
+        const kept = pageOf("p3", box("a") + box("b"))
+        const version = file(pageOf("p2", box("z")), kept)
+        const diff = diffDiagrams(version, file(kept))
+        expect(diff.summary).toEqual({ ...EMPTY_SUMMARY, shapesRemoved: 1 })
+        expect(diff.touchedIds).toEqual([])
+    })
+
+    it("follows the original first page when it moves", () => {
+        const before = file(pageOf("p1", box("a")))
+        const after = file(
+            pageOf("p2", box("a", "unrelated")),
+            pageOf("p1", box("a", "edited")),
+        )
+        const diff = diffDiagrams(before, after, null)
+        expect(diff.summary).toEqual({ ...EMPTY_SUMMARY, shapesChanged: 1 })
+        expect(cellLabels(after, diff.touchedIds, diff.pageId)).toEqual([
+            "edited",
+        ])
+    })
+
+    it("compares the first pages when a whole file was replaced", () => {
+        const before = file(pageOf("p1", box("a")))
+        const after = file(pageOf("p2", box("b")))
+        expect(diffDiagrams(before, after).summary).toEqual({
+            ...EMPTY_SUMMARY,
+            shapesAdded: 1,
+            shapesRemoved: 1,
+        })
+    })
+
     it("still compares the first pages for an id neither file has", () => {
         const diff = diffDiagrams(doc(box("a")), doc(box("b")), "unknown")
         expect(diff.summary).toEqual({

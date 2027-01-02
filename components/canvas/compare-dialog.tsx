@@ -63,7 +63,7 @@ export function CompareDialog() {
     // connectors added or changed
     const changes = useMemo(() => {
         if (!version || same) return null
-        const { summary, touchedIds } = diffDiagrams(
+        const { summary, touchedIds, pageId } = diffDiagrams(
             version.xml,
             chartXML,
             version.pageId,
@@ -71,7 +71,7 @@ export function CompareDialog() {
         if (!Object.values(summary).some((n) => n > 0)) return null
         return {
             summary,
-            names: cellLabels(chartXML, touchedIds, version.pageId),
+            names: cellLabels(chartXML, touchedIds, pageId),
         }
     }, [version, chartXML, same])
     const shownNames = changes?.names.slice(0, MAX_NAMES) ?? []
